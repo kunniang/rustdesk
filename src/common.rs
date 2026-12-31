@@ -1183,10 +1183,17 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     Ok(())
 }
 
+/// [custom] Set to `true` to disable every software update check:
+/// startup check, periodic auto update (Windows), the macOS root updater and manual checks.
+const DISABLE_UPDATE_CHECK: bool = true;
+
 // No need to check `danger_accept_invalid_cert` for now.
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if DISABLE_UPDATE_CHECK {
+        return Ok(());
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -2534,7 +2541,32 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+/// [custom] Built-in server settings (ID/relay server, relay server and public key).
+///
+/// They are written into `OVERWRITE_SETTINGS` at startup, so they
+///  - take precedence over `RustDesk2.toml` and the values cached by the GUI,
+///  - cannot be changed from the settings page / `--option` (see `is_option_can_save`).
+fn apply_builtin_server_settings() {
+    const BUILTIN_SERVER_OPTIONS: &[(&str, &str)] = &[
+        // hbbs (ID / rendezvous server), e.g. "rd.example.com" or "rd.example.com:21116"
+        ("custom-rendezvous-server", "172.22.1.177"),
+        // hbbr (relay server), e.g. "rd.example.com" or "rd.example.com:21117"
+        ("relay-server", "172.22.1.177"),
+        // hbbs public key: the content of `id_ed25519.pub`
+        ("key", "ocK1B9LN1WXOquyDEwJvigpBczvyWX9sfjU+XcKLyos="),
+        // Optional: RustDesk API / web console, e.g. "https://api.example.com"
+        // ("api-server", "https://api.example.com"),
+    ];
+    let mut settings = config::OVERWRITE_SETTINGS.write().unwrap();
+    for (k, v) in BUILTIN_SERVER_OPTIONS {
+        if !v.is_empty() {
+            settings.insert((*k).to_owned(), (*v).to_owned());
+        }
+    }
+}
+
 pub fn load_custom_client() {
+    apply_builtin_server_settings();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
